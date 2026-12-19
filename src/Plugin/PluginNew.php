@@ -59,6 +59,8 @@ class PluginNew extends Command
             'description' => '',
             'author'      => '',
             'require'     => ['webrium' => '>=1.0.0'],
+            // npm packages the plugin's frontend imports: {"package": "^1.0.0"}. Added to package.json on install.
+            'npm'         => (object) [],
             'export'      => [
                 [
                     'file'      => 'app/Controllers/ExampleController.php',
