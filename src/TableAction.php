@@ -158,8 +158,7 @@ class TableAction extends Command
 
             Schema::drop($name, $scope);
 
-            $still = DB::select("SHOW TABLES LIKE '$name';", [], $scope);
-            if (!empty($still)) {
+            if ($this->hasExactTable($name, $scope)) {
                 $io->error("Drop command ran but table '$name' still exists.");
                 return Command::FAILURE;
             }
@@ -259,8 +258,7 @@ class TableAction extends Command
         try {
             if (!$this->checkExists($name, $io, $scope)) return Command::FAILURE;
 
-            $destExists = DB::select("SHOW TABLES LIKE '$newName';", [], $scope);
-            if (!empty($destExists)) {
+            if ($this->hasExactTable($newName, $scope)) {
                 $io->error("Table '$newName' already exists.");
                 return Command::FAILURE;
             }
@@ -285,7 +283,7 @@ class TableAction extends Command
         $scope = $this->makeScopedConnection($use);
 
         try {
-            $exists = DB::select("SHOW TABLES LIKE '$name';", [], $scope);
+            $exists = $this->hasExactTable($name, $scope);
         } catch (\Exception $e) {
             $io->error("DB error: " . $e->getMessage());
             return Command::FAILURE;
@@ -293,7 +291,7 @@ class TableAction extends Command
             $this->releaseScopedConnection($scope);
         }
 
-        if (!empty($exists)) {
+        if ($exists) {
             $io->writeln("<fg=green>✔ Table '$name' exists.</>");
         } else {
             $io->writeln("<fg=yellow>✖ Table '$name' does not exist.</>");
@@ -357,6 +355,32 @@ class TableAction extends Command
     }
 
     /**
+     * Return true only when a table with the exact given name exists on the
+     * (optionally scoped) connection.
+     *
+     * SHOW TABLES LIKE '$name' cannot be used here: inside a LIKE pattern,
+     * '_' matches any single character and '%' matches any sequence, so a
+     * name such as `user_s` would also match an unrelated `userxs` table.
+     * Querying information_schema with bound parameters compares the real
+     * table name literally and keeps the query free of interpolated input.
+     *
+     * @param  string      $name   Table name (already validated).
+     * @param  string|null $scope  Temporary connection name (null = default).
+     * @return bool
+     */
+    private function hasExactTable(string $name, ?string $scope = null): bool
+    {
+        $rows = DB::select(
+            "SELECT 1 FROM information_schema.tables
+             WHERE table_schema = DATABASE() AND table_name = ? LIMIT 1",
+            [$name],
+            $scope
+        );
+
+        return !empty($rows);
+    }
+
+    /**
      * Check whether a table exists on the (optionally scoped) connection.
      *
      * @param  string       $name   Table name (already validated).
@@ -366,8 +390,7 @@ class TableAction extends Command
      */
     private function checkExists(string $name, SymfonyStyle $io, ?string $scope = null): bool
     {
-        $exists = DB::select("SHOW TABLES LIKE '$name';", [], $scope);
-        if (empty($exists)) {
+        if (!$this->hasExactTable($name, $scope)) {
             $io->error("Table '$name' does not exist.");
             return false;
         }
