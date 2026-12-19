@@ -428,6 +428,60 @@ php webrium log clear
 
 ---
 
+## Commands from Composer packages
+
+Installed packages can add their own commands. After `composer require`, the commands show up in
+`php webrium list` without editing anything in your project.
+
+A package announces its commands in its own `composer.json`, under `extra.webrium.commands`. Each
+entry is a class name, given as a string or a list of strings, and is one of:
+
+- A `Symfony\Component\Console\Command\Command` subclass whose constructor takes no required
+  arguments. It is instantiated and registered.
+- A class with a public static `commands()` method returning an iterable of `Command` instances.
+  Use this when a package has several commands.
+
+```json
+{
+    "extra": {
+        "webrium": {
+            "commands": ["Vendor\\Package\\Console\\Commands"]
+        }
+    }
+}
+```
+
+```php
+namespace Vendor\Package\Console;
+
+final class Commands
+{
+    public static function commands(): array
+    {
+        return [new FirstCommand(), new SecondCommand()];
+    }
+}
+```
+
+The commands are found in `vendor/composer/installed.json`, so a newly installed package works on
+the next run. Discovery never stops the console:
+
+- **Broken entries are skipped:** a class that cannot be loaded, is not a command, or returns the
+  wrong type is skipped with a warning on STDERR.
+- **Existing commands are never replaced:** a package command whose name is already registered is
+  skipped with a warning. A package cannot override a built-in command.
+
+Discovery is done by the `webrium` script. A project that copied the script before this feature
+existed must update its copy from this package, or add the same call before `$application->run()`:
+
+```php
+foreach (\Webrium\Console\CommandDiscovery::register($application, __DIR__ . '/vendor') as $warning) {
+    fwrite(STDERR, "Warning: {$warning}" . PHP_EOL);
+}
+```
+
+---
+
 ## Plugin System
 
 Webrium Console includes a full plugin system for installing and managing distributable components.

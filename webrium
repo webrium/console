@@ -141,6 +141,11 @@ $application->add(new PluginConfigCompile());
 $application->add(new PluginFilesSplit());
 $application->add(new PluginFilesMerge());
 
+// Commands announced by installed packages (composer.json: extra.webrium.commands)
+foreach (\Webrium\Console\CommandDiscovery::register($application, dirname($autoload)) as $warning) {
+    fwrite(STDERR, "Warning: {$warning}" . PHP_EOL);
+}
+
 // ---------------------------------------------------------------------------
 // Run
 // ---------------------------------------------------------------------------
