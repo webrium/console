@@ -62,6 +62,10 @@ class PluginExport extends Command
             }
         }
 
+        if ($this->npmDeclared($def, $io) === null) {
+            return Command::FAILURE;
+        }
+
         // 2. Resolve version
         $version = $input->getArgument('version');
         if (empty($version)) {
@@ -215,6 +219,7 @@ class PluginExport extends Command
             'description'               => $def['description'] ?? '',
             'author'                    => $def['author']      ?? '',
             'require'                   => $def['require']      ?? [],
+            'npm'                       => $def['npm']          ?? [],
             'files'                     => $files,
             'sql'                       => $def['sql']          ?? [],
             'hooks'                     => $def['hooks']        ?? ['before_install' => [], 'after_install' => []],
