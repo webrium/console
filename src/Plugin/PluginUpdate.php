@@ -73,6 +73,12 @@ class PluginUpdate extends Command
             return Command::FAILURE;
         }
 
+        $npm = $this->npmDeclared($manifest, $io);
+        if ($npm === null) {
+            $this->cleanupTemp($tempDir, $zipPath, $source);
+            return Command::FAILURE;
+        }
+
         $currentVersion = $existing['version'];
         $newVersion     = $manifest['version'];
 
@@ -150,6 +156,11 @@ class PluginUpdate extends Command
             $io->writeln("<fg=green>✔ Updated:</> {$entry['dest']}");
         }
 
+        // npm packages: add what is new, drop what this plugin brought and no longer declares (and nobody else needs)
+        $previousOwned = $existing['npm_added'] ?? [];
+        $npmOwned      = $this->npmInstall($npm, $previousOwned, $io);
+        $registry      = $this->npmRelease(array_values(array_diff($previousOwned, array_keys($npm))), $registry, $manifest['name'], $io);
+
         // 13. After-update hooks
         if (!$this->runHooks($manifest['hooks'] ?? [], 'after_install', $io)) {
             $this->cleanupTemp($tempDir, $zipPath, $source);
@@ -169,6 +180,7 @@ class PluginUpdate extends Command
             'meta'         => $manifest['meta'] ?? [],
         ]);
         $updatedPlugin = $this->withStoredFiles($updatedPlugin, $manifest['name'], $installed);
+        $updatedPlugin = $this->withNpm($updatedPlugin, $npm, $npmOwned);
 
         foreach ($registry['installed'] as $index => $plugin) {
             if ($plugin['name'] === $manifest['name']) {

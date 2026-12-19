@@ -89,6 +89,9 @@ class PluginRemove extends Command
             }
         }
 
+        // npm packages the plugin added to package.json (kept when another plugin declares them)
+        $registry = $this->npmRelease($plugin['npm_added'] ?? [], $registry, $name, $io);
+
         // 5. Update registry (and drop the per-plugin file list, if the plugin had one)
         $this->deleteFilesFile($plugin);
         $registry['installed'] = array_values(array_filter(

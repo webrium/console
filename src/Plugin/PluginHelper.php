@@ -6,6 +6,8 @@ use Webrium\Directory;
 
 trait PluginHelper
 {
+    use PluginNpm;
+
     /** @var array<string, string>|null */
     private ?array $pluginPaths = null;
 

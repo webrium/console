@@ -452,11 +452,37 @@ php webrium plugin:install https://github.com/user/repo/releases/download/v1.0.0
 ```
 
 When `plugin:update` succeeds, package-owned fields (`name`, `version`,
-`description`, `author`, `hash`, `files`, and `meta`) are refreshed from the new
+`description`, `author`, `hash`, `files`, `npm`, and `meta`) are refreshed from the new
 package. Project/runtime fields (`status`, `active`, and `installed_at`) and
 unknown extension fields are preserved. The plugin also remains in its existing
 registry position. Backups preserve project-relative paths so files with the
 same basename do not overwrite one another.
+### npm packages of a plugin's frontend
+
+A plugin whose frontend imports an npm package declares it in its definition, next to `require`:
+
+```json
+{
+  "name": "insight",
+  "require": { "webrium": ">=1.0.0" },
+  "npm": { "rrweb-player": "^2.0.0" }
+}
+```
+
+`plugin:export` copies `npm` into `plugin.json`. `plugin:install` and `plugin:update` add the packages the
+project does not list yet to `dependencies` in the project's `package.json` (sorted, the file's own indentation
+kept) and print what they did; they never run `npm`, so run `npm install` and then the frontend build afterwards.
+
+- A package the project already lists (in any dependency section) is kept as it is, whatever its range.
+- Only version ranges and dist-tags are accepted: no URL, git, file or path specifiers (the value is rejected and
+  nothing is installed).
+- A project without a valid `package.json` is not an error: the packages are only listed as a warning.
+- The registry entry records `npm` (what the plugin declares) and `npm_added` (what it put into `package.json`).
+  `plugin:remove`, and `plugin:update` for packages the new version no longer declares, take out only the
+  `npm_added` ones that no other installed plugin declares; a package another plugin still declares stays and
+  passes to that plugin.
+- `plugin:install --dry-run` and `plugin:info` list the packages without writing anything.
+
 ### Plugin paths and a separate authoring repository
 
 By default, `plugin:new` reads and writes definitions under

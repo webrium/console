@@ -76,6 +76,12 @@ class PluginInstall extends Command
             return Command::FAILURE;
         }
 
+        $npm = $this->npmDeclared($manifest, $io);
+        if ($npm === null) {
+            $this->cleanupTemp($tempDir, $zipPath, $source);
+            return Command::FAILURE;
+        }
+
         // 6. Build install plan
         $plan = $this->buildPlan($manifest, $tempDir, $io);
         if ($plan === null) {
@@ -111,6 +117,8 @@ class PluginInstall extends Command
             $io->writeln('<fg=cyan>After-install hooks:</>');
             foreach ($manifest['hooks']['after_install'] as $cmd) $io->writeln("  ⚙ $cmd");
         }
+
+        $this->npmInstall($npm, [], $io, true);
 
         $io->writeln('');
         $this->printHash($zipPath, $io);
@@ -151,6 +159,8 @@ class PluginInstall extends Command
             return Command::FAILURE;
         }
 
+        $npmOwned = $this->npmInstall($npm, [], $io);
+
         // 13. After-install hooks
         if (!$this->runHooks($manifest['hooks'] ?? [], 'after_install', $io)) {
             $this->cleanupTemp($tempDir, $zipPath, $source);
@@ -168,6 +178,8 @@ class PluginInstall extends Command
             'hash'         => $zipHash,
             'meta'         => $manifest['meta'] ?? [],
         ], $manifest['name'], $installed);
+        $entryIndex = array_key_last($registry['installed']);
+        $registry['installed'][$entryIndex] = $this->withNpm($registry['installed'][$entryIndex], $npm, $npmOwned);
 
         $this->saveRegistry($registry);
 

@@ -98,6 +98,13 @@ class PluginInfo extends Command
         }
         $table->render();
 
+        if (!empty($manifest['npm']) && is_array($manifest['npm'])) {
+            $io->section('npm packages');
+            foreach ($manifest['npm'] as $pkg => $range) {
+                $io->writeln("  $pkg <fg=gray>$range</>");
+            }
+        }
+
         // 8. Hooks
         if (!empty($manifest['hooks'])) {
             $io->section('Hooks');
