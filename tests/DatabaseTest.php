@@ -1031,4 +1031,150 @@ PHP);
             $this->dropTempTable($table);
         }
     }
+
+    // =========================================================================
+    // §5b  Exact table-name checks (issue #39)
+    //
+    // SHOW TABLES LIKE 'name_with_underscore' treats '_' as "any character",
+    // so a differently spelled table could be mistaken for the requested one.
+    // These tests keep a "lookalike" table that only matches through the
+    // wildcard and verify every existence check ignores it.
+    // =========================================================================
+
+    /**
+     * Create a table with an exact, caller-supplied name.
+     */
+    private function createNamedTable(string $name): void
+    {
+        DB::statement("CREATE TABLE `$name` (
+            `id`   INT AUTO_INCREMENT PRIMARY KEY,
+            `name` VARCHAR(255) NOT NULL
+        ) ENGINE=InnoDB");
+    }
+
+    public function testTableExistsWithUnderscoreIgnoresWildcardLookalike(): void
+    {
+        if (!$this->bootMysql()) {
+            $this->markTestSkipped('MySQL not available.');
+        }
+
+        $suffix    = uniqid();
+        $lookalike = 'userxs_' . $suffix;
+        $wanted    = 'user_s_' . $suffix; // LIKE pattern matches $lookalike
+
+        $this->createNamedTable($lookalike);
+        try {
+            $this->assertFalse(Schema::hasTable($wanted), 'Fixture must not contain the exact table.');
+
+            $tester = $this->tester(new TableAction());
+            $tester->execute(['action' => 'exists', 'table_name' => $wanted]);
+
+            $display = $tester->getDisplay();
+            $this->assertSame(0, $tester->getStatusCode(), $display);
+            $this->assertStringContainsString("Table '$wanted' does not exist.", $display);
+            $this->assertStringNotContainsString("Table '$wanted' exists.", $display);
+        } finally {
+            $this->dropTempTable($lookalike);
+        }
+    }
+
+    public function testTableExistsWithUnderscoreFindsExactTable(): void
+    {
+        if (!$this->bootMysql()) {
+            $this->markTestSkipped('MySQL not available.');
+        }
+
+        $name = 'user_s_' . uniqid();
+        $this->createNamedTable($name);
+        try {
+            $tester = $this->tester(new TableAction());
+            $tester->execute(['action' => 'exists', 'table_name' => $name]);
+
+            $display = $tester->getDisplay();
+            $this->assertSame(0, $tester->getStatusCode(), $display);
+            $this->assertStringContainsString("Table '$name' exists.", $display);
+        } finally {
+            $this->dropTempTable($name);
+        }
+    }
+
+    public function testTableInfoWithUnderscoreIgnoresWildcardLookalike(): void
+    {
+        if (!$this->bootMysql()) {
+            $this->markTestSkipped('MySQL not available.');
+        }
+
+        $suffix    = uniqid();
+        $lookalike = 'userxs_' . $suffix;
+        $wanted    = 'user_s_' . $suffix;
+
+        $this->createNamedTable($lookalike);
+        try {
+            $tester = $this->tester(new TableAction());
+            $tester->execute(['action' => 'info', 'table_name' => $wanted]);
+
+            $this->assertSame(1, $tester->getStatusCode());
+            $this->assertStringContainsString("Table '$wanted' does not exist.", $tester->getDisplay());
+            $this->assertTrue(Schema::hasTable($lookalike), 'Lookalike table must remain untouched.');
+        } finally {
+            $this->dropTempTable($lookalike);
+        }
+    }
+
+    public function testTableDropWithUnderscoreIgnoresWildcardLookalike(): void
+    {
+        if (!$this->bootMysql()) {
+            $this->markTestSkipped('MySQL not available.');
+        }
+
+        $suffix    = uniqid();
+        $target    = 'a_b_' . $suffix;
+        $lookalike = 'axb_' . $suffix; // SHOW TABLES LIKE 'a_b_...' matches this
+
+        $this->createNamedTable($target);
+        $this->createNamedTable($lookalike);
+        try {
+            $tester = $this->tester(new TableAction());
+            $tester->execute(['action' => 'drop', 'table_name' => $target, '--force' => true]);
+
+            $display = $tester->getDisplay();
+            $this->assertSame(0, $tester->getStatusCode(), $display);
+            $this->assertStringContainsString("Table '$target' dropped.", $display);
+            $this->assertStringNotContainsString('still exists', $display);
+            $this->assertFalse(Schema::hasTable($target));
+            $this->assertTrue(Schema::hasTable($lookalike), 'Lookalike table must survive the drop.');
+        } finally {
+            $this->dropTempTable($target);
+            $this->dropTempTable($lookalike);
+        }
+    }
+
+    public function testTableCopyAllowsDestinationOnlyMatchingWildcardLookalike(): void
+    {
+        if (!$this->bootMysql()) {
+            $this->markTestSkipped('MySQL not available.');
+        }
+
+        $suffix    = uniqid();
+        $src       = $this->createTempTable('cpsrc');
+        $dest      = 'cp_b_' . $suffix;
+        $lookalike = 'cpxb_' . $suffix; // LIKE pattern for $dest matches this
+
+        $this->createNamedTable($lookalike);
+        try {
+            $tester = $this->tester(new TableAction());
+            $tester->execute(['action' => 'copy', 'table_name' => $src, 'extra' => $dest]);
+
+            $display = $tester->getDisplay();
+            $this->assertSame(0, $tester->getStatusCode(), $display);
+            $this->assertStringContainsString('copied', $display);
+            $this->assertStringNotContainsString("Table '$dest' already exists.", $display);
+            $this->assertTrue(Schema::hasTable($dest), 'Copy must create the exact destination table.');
+            $this->assertTrue(Schema::hasTable($lookalike), 'Lookalike table must remain untouched.');
+        } finally {
+            $this->dropTempTable($src);
+            $this->dropTempTable($dest);
+            $this->dropTempTable($lookalike);
+        }
+    }
 }
