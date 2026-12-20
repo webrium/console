@@ -21,7 +21,8 @@ class PluginNew extends Command
         Directory::initDefaultStructure();
         $this
             ->addArgument('name', InputArgument::REQUIRED, 'Plugin name (e.g. admin-panel)')
-            ->addOption('force', 'f', InputOption::VALUE_NONE, 'Overwrite if definition already exists');
+            ->addOption('force', 'f', InputOption::VALUE_NONE, 'Overwrite if definition already exists')
+            ->addOption('source', 's', InputOption::VALUE_REQUIRED, 'Name of the console.plugins source to create it in (default: the first)');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -40,7 +41,28 @@ class PluginNew extends Command
             return Command::FAILURE;
         }
 
-        $defDir  = $paths['definitions'];
+        $source = $paths['sources'][0];
+        $wanted = $input->getOption('source');
+        if ($wanted !== null) {
+            $named = array_values(array_filter(
+                $paths['sources'],
+                static fn(array $candidate): bool => $candidate['name'] === $wanted
+            ));
+            if ($named === []) {
+                $io->error("Unknown plugin source '$wanted'. Available: " . implode(', ', array_column($paths['sources'], 'name')) . '.');
+                return Command::FAILURE;
+            }
+            $source = $named[0];
+        }
+
+        foreach (PluginPathConfig::sourcesWithDefinition($paths, $name) as $existing) {
+            if ($existing['name'] !== $source['name']) {
+                $io->error("Definition '$name.json' already exists in the '{$existing['name']}' plugin source.");
+                return Command::FAILURE;
+            }
+        }
+
+        $defDir  = $source['definitions'];
         $defPath = $defDir . '/' . $name . '.json';
 
         if (!is_dir($defDir) && !@mkdir($defDir, 0755, true) && !is_dir($defDir)) {
