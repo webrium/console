@@ -41,9 +41,23 @@ class PluginExport extends Command
         }
 
         // 1. Load definition
-        $defPath = $this->definitionPath($paths['definitions'], $name);
-        if (!file_exists($defPath)) {
+        $matches = PluginPathConfig::sourcesWithDefinition($paths, $name);
+        if (count($matches) > 1) {
+            $io->error(
+                "Definition '$name' exists in more than one plugin source: "
+                . implode(', ', array_column($matches, 'name')) . '.'
+            );
+            return Command::FAILURE;
+        }
+
+        // The archive goes to the dist directory of the source the definition came from.
+        $source  = $matches[0] ?? $paths['sources'][0];
+        $defPath = $this->definitionPath($source['definitions'], $name);
+        if ($matches === []) {
             $io->error("Definition file not found: $defPath");
+            if (count($paths['sources']) > 1) {
+                $io->writeln('Searched: ' . implode(', ', array_column($paths['sources'], 'definitions')));
+            }
             $newCommand = 'php webrium plugin:new ' . $name;
             $io->writeln('Create it with: <fg=cyan>' . $newCommand . '</>');
             return Command::FAILURE;
@@ -127,7 +141,7 @@ class PluginExport extends Command
         }
 
         // 5. Check output path
-        $distDir = $paths['dist'];
+        $distDir = $source['dist'];
         $zipName = "{$def['name']}-v{$version}.zip";
         $zipPath = $distDir . '/' . $zipName;
 
