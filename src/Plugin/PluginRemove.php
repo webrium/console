@@ -50,7 +50,7 @@ class PluginRemove extends Command
             $io->error($this->missingFilesMessage($plugin));
             return Command::FAILURE;
         }
-        $pluginFiles ??= [];
+        $pluginFiles = $this->projectFilesOnly($pluginFiles ?? [], $io);
 
         $io->title("Removing: {$plugin['name']} v{$plugin['version']}");
 

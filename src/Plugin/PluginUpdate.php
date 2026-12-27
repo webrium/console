@@ -111,6 +111,8 @@ class PluginUpdate extends Command
             return Command::FAILURE;
         }
 
+        $existingFiles = $this->projectFilesOnly($existingFiles, $io);
+
         // 8. Build plan
         $plan = $this->buildPlan($manifest, $tempDir, $io);
         if ($plan === null) {

@@ -537,6 +537,13 @@ kept) and print what they did; they never run `npm`, so run `npm install` and th
   passes to that plugin.
 - `plugin:install --dry-run` and `plugin:info` list the packages without writing anything.
 
+### Files stay inside the project
+
+- A `subpath` with a `..` segment is refused by `plugin:install`, `plugin:update` and `plugin:info`, and nothing
+  is written. This includes values that would still end up inside the project, such as `Plugins/../Shop`.
+- A destination that leaves the project through a symbolic link is refused too.
+- `plugin:update` and `plugin:remove` leave recorded files outside the project untouched and print a warning.
+
 ### Plugin paths and a separate authoring repository
 
 By default, `plugin:new` reads and writes definitions under
