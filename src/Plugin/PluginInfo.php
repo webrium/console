@@ -83,8 +83,12 @@ class PluginInfo extends Command
         foreach ($manifest['files'] as $entry) {
             $destDir = Directory::path($entry['dest'] ?? '') ?? "[unknown key: {$entry['dest']}]";
             if (!empty($entry['subpath'])) {
-                $sub     = preg_replace('/\.\.[\\/]/', '', $entry['subpath']);
-                $destDir = $destDir . '/' . ltrim($sub, '/\\');
+                if (!$this->isSafeSubpath($entry['subpath'])) {
+                    $io->error("Path traversal detected in subpath for '" . ($entry['src'] ?? '?') . "'.");
+                    $this->cleanupTemp($tempDir, $zipPath, $source);
+                    return Command::FAILURE;
+                }
+                $destDir = $destDir . '/' . ltrim($entry['subpath'], '/\\');
             }
             $destPath  = $destDir . '/' . basename($entry['src'] ?? '');
             $overwrite = ($entry['overwrite'] ?? false) ? '<fg=yellow>yes</>' : 'no';
