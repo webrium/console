@@ -171,13 +171,16 @@ trait PluginHelper
                 $io->error("Unknown destination key '{$entry['dest']}'.");
                 return null;
             }
+            // The "root" key ends with a slash; a doubled one would be recorded as "/file".
+            $destDir = rtrim($destDir, '/\\');
 
             if (!empty($entry['subpath'])) {
                 if (!$this->isSafeSubpath($entry['subpath'])) {
                     $io->error("Path traversal detected in subpath for '{$entry['src']}'.");
                     return null;
                 }
-                $destDir = $destDir . DIRECTORY_SEPARATOR . ltrim($entry['subpath'], '/\\');
+                $subpath = trim($entry['subpath'], '/\\');
+                $destDir = $subpath === '' ? $destDir : $destDir . DIRECTORY_SEPARATOR . $subpath;
             }
 
             $destPath = $destDir . DIRECTORY_SEPARATOR . basename($entry['src']);
@@ -257,17 +260,28 @@ trait PluginHelper
         // The project may be reached through a symbolic link, so accept both forms.
         $roots = [$this->projectRoot(), dirname((string) Directory::path('app'))];
 
-        return array_values(array_filter($files, function (string $file) use ($roots, $io): bool {
+        $kept = [];
+        foreach ($files as $file) {
             $absolute = $this->toAbsolutePath($file);
             foreach ($roots as $root) {
                 if (!$this->hasParentSegment($absolute) && str_starts_with($absolute, $root . DIRECTORY_SEPARATOR)) {
-                    return true;
+                    $kept[] = $file;
+                    continue 2;
                 }
             }
-            $io->writeln("<fg=yellow>⚠ Skipped, outside the project:</> $file");
 
-            return false;
-        }));
+            // Up to 2.5.0, files installed with the "root" destination were recorded as "/file".
+            $relative = ltrim($file, '/');
+            $inRoot   = $this->projectRoot() . DIRECTORY_SEPARATOR . $relative;
+            if ($relative !== $file && is_file($inRoot) && $this->resolvesInsideProject($inRoot)) {
+                $kept[] = $relative;
+                continue;
+            }
+
+            $io->writeln("<fg=yellow>⚠ Skipped, outside the project:</> $file");
+        }
+
+        return $kept;
     }
 
     /**
