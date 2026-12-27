@@ -134,7 +134,6 @@ trait PluginHelper
         ];
         $rasterImages = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico'];
         $fontFiles    = ['woff', 'woff2', 'ttf', 'otf'];
-        $projectRoot = realpath(Directory::path('app') . '/../') ?: getcwd();
         $srcBase     = realpath($tempDir . '/src');
         $plan        = [];
 
@@ -174,15 +173,16 @@ trait PluginHelper
             }
 
             if (!empty($entry['subpath'])) {
-                $sub     = preg_replace('/\.\.[\\/]/', '', $entry['subpath']);
-                $sub     = ltrim($sub, '/\\');
-                $destDir = $destDir . DIRECTORY_SEPARATOR . $sub;
+                if (!$this->isSafeSubpath($entry['subpath'])) {
+                    $io->error("Path traversal detected in subpath for '{$entry['src']}'.");
+                    return null;
+                }
+                $destDir = $destDir . DIRECTORY_SEPARATOR . ltrim($entry['subpath'], '/\\');
             }
 
-            $destPath     = $destDir . DIRECTORY_SEPARATOR . basename($entry['src']);
-            $resolvedDest = realpath($destDir) ?: $destDir;
+            $destPath = $destDir . DIRECTORY_SEPARATOR . basename($entry['src']);
 
-            if (realpath($projectRoot) && !str_starts_with($resolvedDest, realpath($projectRoot))) {
+            if (!$this->resolvesInsideProject($destPath)) {
                 $io->error("Path traversal detected in destination for '{$entry['src']}'.");
                 return null;
             }
@@ -201,6 +201,73 @@ trait PluginHelper
         }
 
         return $plan;
+    }
+
+    /** A subpath is refused, not cleaned, when any of its segments is "..". */
+    private function isSafeSubpath(mixed $subpath): bool
+    {
+        return is_string($subpath) && !$this->hasParentSegment($subpath);
+    }
+
+    private function hasParentSegment(string $path): bool
+    {
+        foreach (explode('/', str_replace('\\', '/', $path)) as $segment) {
+            if (trim($segment) === '..') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether writing to $path stays inside the project. The path may not exist
+     * yet, so its nearest existing parent is resolved, including symbolic links.
+     */
+    private function resolvesInsideProject(string $path): bool
+    {
+        if ($this->hasParentSegment($path)) {
+            return false;
+        }
+
+        while (!file_exists($path) && !is_link($path)) {
+            $parent = dirname($path);
+            if ($parent === $path) {
+                return false;
+            }
+            $path = $parent;
+        }
+
+        $resolved = realpath($path);
+        $root     = $this->projectRoot();
+
+        return $resolved !== false
+            && ($resolved === $root || str_starts_with($resolved, $root . DIRECTORY_SEPARATOR));
+    }
+
+    /**
+     * Keep only the recorded files that belong to the project, so a registry
+     * entry can never make a command read or delete a file elsewhere.
+     *
+     * @param  list<string> $files
+     * @return list<string>
+     */
+    private function projectFilesOnly(array $files, SymfonyStyle $io): array
+    {
+        // The project may be reached through a symbolic link, so accept both forms.
+        $roots = [$this->projectRoot(), dirname((string) Directory::path('app'))];
+
+        return array_values(array_filter($files, function (string $file) use ($roots, $io): bool {
+            $absolute = $this->toAbsolutePath($file);
+            foreach ($roots as $root) {
+                if (!$this->hasParentSegment($absolute) && str_starts_with($absolute, $root . DIRECTORY_SEPARATOR)) {
+                    return true;
+                }
+            }
+            $io->writeln("<fg=yellow>⚠ Skipped, outside the project:</> $file");
+
+            return false;
+        }));
     }
 
     /**
