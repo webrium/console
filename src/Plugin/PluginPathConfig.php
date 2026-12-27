@@ -29,12 +29,21 @@ final class PluginPathConfig
     /**
      * Resolve every plugin-system path to an absolute path inside the project.
      *
-     * @return array<string, string>|null
+     * Plugin definitions and exported archives live in one or more "sources",
+     * each a {definitions, dist} directory pair. A config without
+     * `console.plugins.sources` has exactly one source built from the
+     * `definitions` and `dist` keys (or their defaults), so existing projects
+     * resolve exactly as before. The returned `definitions` and `dist` keys are
+     * those of the first source; `sources` lists every source in order:
+     * `[['name' => ..., 'definitions' => ..., 'dist' => ...], ...]`.
+     *
+     * @return array<string, mixed>|null
      */
     public static function resolve(SymfonyStyle $io): ?array
     {
         $projectRoot = self::projectRoot();
         $values = self::DEFAULTS;
+        $sourcesConfig = null;
         $config = self::readConfig($projectRoot, $io);
 
         if ($config === null) {
@@ -71,10 +80,26 @@ final class PluginPathConfig
             }
 
             $pluginPaths = get_object_vars($console->plugins);
-            $unknown = array_diff(array_keys($pluginPaths), array_keys(self::DEFAULTS));
+            $unknown = array_diff(array_keys($pluginPaths), array_keys(self::DEFAULTS), ['sources']);
             if ($unknown !== []) {
                 $io->error('Unknown console.plugins path key(s): ' . implode(', ', $unknown));
                 return null;
+            }
+
+            if (array_key_exists('sources', $pluginPaths)) {
+                if (array_key_exists('definitions', $pluginPaths) || array_key_exists('dist', $pluginPaths)) {
+                    $io->error(
+                        "Use either 'console.plugins.sources' or the single "
+                        . "'console.plugins.definitions' and 'console.plugins.dist' pair, not both."
+                    );
+                    return null;
+                }
+
+                $sourcesConfig = self::parseSources($pluginPaths['sources'], $io);
+                if ($sourcesConfig === null) {
+                    return null;
+                }
+                unset($pluginPaths['sources'], $values['definitions'], $values['dist']);
             }
 
             foreach ($pluginPaths as $key => $value) {
@@ -95,7 +120,37 @@ final class PluginPathConfig
             $resolved[$key] = $path;
         }
 
-        if (count(array_unique($resolved)) !== count($resolved)) {
+        if ($sourcesConfig === null) {
+            $sources = [[
+                'name' => 'default',
+                'definitions' => $resolved['definitions'],
+                'dist' => $resolved['dist'],
+            ]];
+        } else {
+            $sources = [];
+            foreach ($sourcesConfig as $index => $source) {
+                $definitions = self::resolveRelativePath(
+                    $projectRoot,
+                    $source['definitions'],
+                    "sources[$index].definitions",
+                    $io
+                );
+                $dist = self::resolveRelativePath($projectRoot, $source['dist'], "sources[$index].dist", $io);
+                if ($definitions === null || $dist === null) {
+                    return null;
+                }
+                $sources[] = ['name' => $source['name'], 'definitions' => $definitions, 'dist' => $dist];
+            }
+        }
+
+        $allPaths = array_values($resolved);
+        if ($sourcesConfig !== null) {
+            foreach ($sources as $source) {
+                $allPaths[] = $source['definitions'];
+                $allPaths[] = $source['dist'];
+            }
+        }
+        if (count(array_unique($allPaths)) !== count($allPaths)) {
             $io->error('Each console.plugins path must resolve to a distinct location.');
             return null;
         }
@@ -107,16 +162,95 @@ final class PluginPathConfig
             }
         }
 
-        foreach (['definitions', 'dist', 'backups', 'files'] as $directoryKey) {
+        foreach (['backups', 'files'] as $directoryKey) {
             if (is_file($resolved[$directoryKey])) {
                 $io->error("The 'console.plugins.$directoryKey' path must point to a directory, not a file.");
                 return null;
             }
         }
 
+        foreach ($sources as $index => $source) {
+            foreach (['definitions', 'dist'] as $directoryKey) {
+                if (is_file($source[$directoryKey])) {
+                    $label = $sourcesConfig === null ? $directoryKey : "sources[$index].$directoryKey";
+                    $io->error("The 'console.plugins.$label' path must point to a directory, not a file.");
+                    return null;
+                }
+            }
+        }
+
+        $resolved['definitions'] = $sources[0]['definitions'];
+        $resolved['dist'] = $sources[0]['dist'];
+        $resolved['sources'] = $sources;
         $resolved['files_storage'] = $filesStorage;
 
         return $resolved;
+    }
+
+    /**
+     * Source names that hold `{name}.json`, in configured order.
+     *
+     * @param array<string, mixed> $paths A result of resolve().
+     * @return list<array{name: string, definitions: string, dist: string}>
+     */
+    public static function sourcesWithDefinition(array $paths, string $name): array
+    {
+        return array_values(array_filter(
+            $paths['sources'],
+            static fn(array $source): bool => is_file($source['definitions'] . '/' . $name . '.json')
+        ));
+    }
+
+    /**
+     * Validate `console.plugins.sources` and return its entries with generated names filled in.
+     *
+     * @return list<array{name: string, definitions: string, dist: string}>|null
+     */
+    private static function parseSources(mixed $raw, SymfonyStyle $io): ?array
+    {
+        if (!is_array($raw) || $raw === []) {
+            $io->error("The 'console.plugins.sources' value must be a non-empty array.");
+            return null;
+        }
+
+        $sources = [];
+        $names = [];
+        foreach (array_values($raw) as $index => $entry) {
+            if (!$entry instanceof \stdClass) {
+                $io->error("Each 'console.plugins.sources' entry must be an object.");
+                return null;
+            }
+
+            $unknown = array_diff(array_keys(get_object_vars($entry)), ['name', 'definitions', 'dist']);
+            if ($unknown !== []) {
+                $io->error("Unknown key(s) in console.plugins.sources[$index]: " . implode(', ', $unknown));
+                return null;
+            }
+
+            foreach (['definitions', 'dist'] as $key) {
+                if (!isset($entry->$key) || !is_string($entry->$key) || trim($entry->$key) === '') {
+                    $io->error("The 'console.plugins.sources[$index].$key' value must be a non-empty string.");
+                    return null;
+                }
+            }
+
+            $name = $entry->name ?? 'source-' . ($index + 1);
+            if (!is_string($name) || !preg_match('/^[a-z0-9_-]+$/i', $name)) {
+                $io->error(
+                    "The 'console.plugins.sources[$index].name' value must use only letters, numbers, hyphens and underscores."
+                );
+                return null;
+            }
+            if (in_array($name, $names, true)) {
+                $io->error("Duplicate console.plugins source name '$name'.");
+                return null;
+            }
+
+            $names[] = $name;
+            $sources[] = ['name' => $name, 'definitions' => $entry->definitions, 'dist' => $entry->dist];
+        }
+
+        return $sources;
     }
 
     /** Absolute project root, for resolving project-relative registry paths. */

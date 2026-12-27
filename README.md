@@ -575,6 +575,41 @@ php webrium plugin:export admin-panel 1.2.0
 `console.plugins` is the only configuration source for plugin-system paths.
 Projects without this configuration retain the original default paths.
 
+#### Several authoring sources
+
+The `definitions` and `dist` pair above is one *source*. A project can have
+several, for example the shared authoring repository plus plugins that belong to
+this one site and are tracked in its own repository. List them under `sources`
+instead of the single pair:
+
+```json
+{
+  "console": {
+    "plugins": {
+      "sources": [
+        { "name": "shared", "definitions": "storage/app/org-plugins/definitions", "dist": "storage/app/org-plugins/dist" },
+        { "name": "site", "definitions": "plugins/definitions", "dist": "plugins/dist" }
+      ]
+    }
+  }
+}
+```
+
+- `definitions` and `dist` are required in each entry. `name` is optional
+  (letters, numbers, `-` and `_`); an unnamed entry is called `source-1`,
+  `source-2`, and so on by position. Names must be unique.
+- Use either `sources` or the single `definitions`/`dist` pair, not both. The
+  single pair keeps working unchanged and is one source called `default`.
+- All paths must resolve to distinct locations inside the project.
+- `plugin:export` finds the definition in whichever source holds it and writes
+  the archive to that source's `dist`. A name present in more than one source is
+  refused.
+- `plugin:new` creates the definition in the first source, or in the one named
+  by `--source`: `php webrium plugin:new my-site-theme --source=site`. It refuses
+  a name that already exists in another source.
+- `plugin:install`, `plugin:update` and the other commands take an archive path
+  or URL, so they are not affected.
+
 ### Project overrides and compiled configuration
 
 `plugins.json` is the registry managed by plugin lifecycle commands.
